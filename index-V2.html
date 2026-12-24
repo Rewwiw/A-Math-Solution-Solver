@@ -7,7 +7,7 @@
   <title>A-Math Solution — V2</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700&family=DM+Serif+Display:ital@0;1&family=Kanit:wght@300;400;500;600;700;800&family=Outfit:wght@400;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Prompt:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="navbar.css">
   <link rel="stylesheet" href="styles-V2.css">
   <script src="theme.js"></script>
@@ -25,68 +25,76 @@
         <a class="app-nav__link" href="index-V1.html">V1</a>
         <a class="app-nav__link is-active" href="index-V2.html">V2</a>
       </div>
-      <!-- DEV TOOLS: Font Style Switcher (Can be commented out later) -->
-      <!-- <button class="font-toggle-btn" id="fontToggleBtn" onclick="toggleFontTheme()" title="Switch Font Style (Dev Tool)" aria-label="Switch font style">
-        <span class="font-toggle-icon">🔤</span>
-        <span class="font-toggle-label">Modern Glass</span> -->
-      </button>
-      <!-- END DEV TOOLS -->
-      <button class="theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle Dark/Light Mode" aria-label="Toggle theme">
+      <button class="theme-toggle-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Toggle dark / light mode" aria-label="Toggle theme">
         <span class="theme-icon">🌙</span>
       </button>
     </div>
   </nav>
 
-  <div class="container">
-    <div class="mode">
-      <button id="mode1" class="active">Bingo 8</button>
-      <button id="mode2">Bingo Fix Position</button>
-    </div>
+  <main class="app">
+    <!-- ── Left: input board ── -->
+    <section class="panel board" aria-label="Board input">
+      <header class="panel-head">
+        <div class="mode" role="tablist">
+          <button id="mode1" class="active" role="tab" aria-selected="true">Bingo 8</button>
+          <button id="mode2" role="tab" aria-selected="false">Fix Position</button>
+        </div>
+      </header>
 
-    <!-- Rack -->
-    <div class="show-pawn-input targeting" id="topDisplay" onclick="selectTopTarget()"></div>
+      <div class="section-label">Your rack <span class="section-hint">tap a tile to remove it: double-tap</span></div>
+      <div class="show-pawn-input targeting" id="topDisplay" onclick="selectTopTarget()" aria-live="polite"></div>
 
-    <!-- Mode 2 panel -->
-    <div id="mode2Panel" style="display:none;">
-      <div class="segment-builder" id="segmentBuilder"></div>
-      <div class="seg-controls">
-        <button class="seg-btn add-seg" onclick="addSegment()">+ Add Group</button>
-        <button class="seg-btn remove-seg" onclick="removeSegment()">&#8722; Remove Last</button>
+      <!-- Mode 2 panel -->
+      <div id="mode2Panel" style="display:none;">
+        <div class="section-label">Board layout</div>
+        <div class="segment-builder" id="segmentBuilder"></div>
+        <div class="seg-controls">
+          <button class="seg-btn add-seg" onclick="addSegment()">+ Add group</button>
+          <button class="seg-btn remove-seg" onclick="removeSegment()">&minus; Remove last</button>
+        </div>
+        <div class="section-label">Preview <span class="section-hint">tap an empty slot to cycle its bonus</span></div>
+        <div class="seq-preview-wrap" id="seqPreview"></div>
       </div>
-<!--       <div class="seq-preview-label">Click an empty slot to cycle bonus: p&times;1 &rarr; p&times;2 &rarr; p&times;3 &rarr; e&times;2 &rarr; e&times;3</div>
- -->      <div class="seq-preview-wrap" id="seqPreview"></div>
-    </div>
 
-    <!-- Pawn pad -->
-    <div class="pawn" id="pawnPad"></div>
+      <div class="section-label">Tiles</div>
+      <div class="pawn" id="pawnPad"></div>
 
-    <div class="control">
-      <input type="button" value="Back">
-      <input type="button" value="Clear">
-      <input type="button" value="Submit">
-    </div>
-  </div>
+      <div class="control">
+        <input type="button" value="Back">
+        <input type="button" value="Clear">
+        <input type="button" value="Submit">
+      </div>
+    </section>
+
+    <!-- ── Right: results ── -->
+    <section class="panel results" aria-label="Solutions">
+      <header class="panel-head">
+        <h2 class="results-title">Solutions</h2>
+      </header>
+      <div class="solutions-container" id="solutionsContainer"></div>
+    </section>
+  </main>
 
   <!-- Tile Selector Modal / Popup for Mode 2 -->
   <div class="tile-modal-overlay" id="tileModalOverlay" onclick="handleTileModalBackdrop(event)">
-    <div class="tile-modal-card">
+    <div class="tile-modal-card" role="dialog" aria-modal="true">
       <div class="tile-modal-header">
-        <span class="tile-modal-title">Select Tile for Group</span>
-        <button class="tile-modal-close" onclick="closeTileModal()">&times;</button>
+        <span class="tile-modal-title">Select tile</span>
+        <button class="tile-modal-close" onclick="closeTileModal()" aria-label="Close">&times;</button>
       </div>
       <div class="pawn pawn-modal" id="modalPawnPad"></div>
       <div class="tile-modal-actions">
-        <button class="tile-modal-clear-btn" onclick="clearSelectedTileSlot()">Clear Tile</button>
+        <button class="tile-modal-clear-btn" onclick="clearSelectedTileSlot()">Clear tile</button>
       </div>
     </div>
   </div>
 
   <!-- Empty Slots Count Modal (0 - 8) -->
   <div class="tile-modal-overlay" id="emptyModalOverlay" onclick="handleEmptyModalBackdrop(event)">
-    <div class="tile-modal-card" style="max-width: 320px;">
+    <div class="tile-modal-card tile-modal-card--small" role="dialog" aria-modal="true">
       <div class="tile-modal-header">
-        <span class="tile-modal-title">Empty Slots (0 – 8)</span>
-        <button class="tile-modal-close" onclick="closeEmptyModal()">&times;</button>
+        <span class="tile-modal-title">Empty slots</span>
+        <button class="tile-modal-close" onclick="closeEmptyModal()" aria-label="Close">&times;</button>
       </div>
       <div class="empty-number-grid" id="emptyNumberGrid"></div>
     </div>
@@ -94,8 +102,8 @@
 
   <!-- Loading overlay -->
   <div class="loading-overlay" id="loadingOverlay">
-    <div class="loading-card">
-      <button class="loading-cancel-btn" onclick="cancelComputation()" title="Cancel calculation">&times;</button>
+    <div class="loading-card" role="status">
+      <button class="loading-cancel-btn" onclick="cancelComputation()" title="Cancel calculation" aria-label="Cancel">&times;</button>
       <div class="loading-title">Computing</div>
       <div class="loading-spinner"></div>
       <div class="loading-pct" id="loadingPct">0%</div>
@@ -106,7 +114,6 @@
     </div>
   </div>
 
-  <div class="solutions-container" id="solutionsContainer"></div>
   <script src="script-V2.js"></script>
 </body>
 
