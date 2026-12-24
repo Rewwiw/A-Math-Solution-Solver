@@ -256,6 +256,9 @@ mode1Btn.addEventListener("click", () => {
   mode = "mode1";
   mode1Btn.classList.add("active");
   mode2Btn.classList.remove("active");
+  mode1Btn.setAttribute("aria-selected", "true");
+  mode2Btn.setAttribute("aria-selected", "false");
+  document.body.dataset.mode = "mode1";
   addLockBtn.style.display = "none";
   lockContainer.innerHTML = "";
   render();
@@ -265,6 +268,9 @@ mode2Btn.addEventListener("click", () => {
   mode = "mode2";
   mode2Btn.classList.add("active");
   mode1Btn.classList.remove("active");
+  mode2Btn.setAttribute("aria-selected", "true");
+  mode1Btn.setAttribute("aria-selected", "false");
+  document.body.dataset.mode = "mode2";
   addLockBtn.style.display = "inline-block";
   if (lockContainer.children.length === 0) addLock();
   render();
@@ -449,20 +455,33 @@ function add_pawn_js(pawn_in_rack, pawn_on_board) {
   return final_arr;
 }
 
-// Generates unique permutations of rack array
-function Permutations(arr) {
-  if (arr.length <= 1) return [arr];
-  const result = [];
-  const used = new Set();
-  for (let i = 0; i < arr.length; i++) {
-    if (used.has(arr[i])) continue;
-    used.add(arr[i]);
-    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
-    for (const perm of Permutations(rest)) {
-      result.push([arr[i], ...perm]);
+// Lazy generator of unique permutations of the rack (nothing is materialized up front)
+function* distinctPermsGen(arr) {
+  const n = arr.length;
+  const used = new Array(n).fill(false);
+  const cur = [];
+  function* rec() {
+    if (cur.length === n) { yield cur.slice(); return; }
+    const seen = new Set();
+    for (let i = 0; i < n; i++) {
+      if (used[i] || seen.has(arr[i])) continue;
+      seen.add(arr[i]);
+      used[i] = true; cur.push(arr[i]);
+      yield* rec();
+      cur.pop(); used[i] = false;
     }
   }
-  return result;
+  yield* rec();
+}
+
+// Number of unique permutations: n! / (product of count_i!)
+function countDistinctPerms(arr) {
+  const counts = new Map();
+  for (const v of arr) counts.set(v, (counts.get(v) || 0) + 1);
+  const fact = m => { let r = 1; for (let i = 2; i <= m; i++) r *= i; return r; };
+  let total = fact(arr.length);
+  for (const c of counts.values()) total /= fact(c);
+  return Math.round(total);
 }
 
 // Validates grammar rules (operator placement, leading zeros, consecutive digits)
@@ -585,6 +604,8 @@ function yieldFrame() {
   return new Promise(r => setTimeout(r, 0));
 }
 
+let runToken = 0;   // identifies the latest run; an older run stops at its next step
+
 async function runAMath() {
   solutions = [];
   shownCount = 0;
@@ -608,14 +629,16 @@ async function runAMath() {
   showLoading();
   await yieldFrame();
 
-  const allPerms = Permutations(filled);
-  const total = allPerms.length;
+  const myRun = ++runToken;
+  const total = countDistinctPerms(filled);
   const YIELD_MS = 40;
   let lastYield = performance.now();
+  let pi = 0;
 
-  for (let pi = 0; pi < total; pi++) {
+  for (const perm of distinctPermsGen(filled)) {
+    pi++;
+    if (myRun !== runToken) return;   // a newer run has started
     if (isComputationAborted) { hideLoading(); return; }
-    const perm = allPerms[pi];
     const combined = mode === 'mode2' ? add_pawn_js(perm, locks) : perm;
     const exps = Expanded(combined);
 
@@ -637,7 +660,7 @@ async function runAMath() {
 
     const now = performance.now();
     if (now - lastYield >= YIELD_MS) {
-      setProgress(((pi + 1) / total) * 100, `Checking ${pi + 1}/${total} — ${solutions.length} found`);
+      setProgress((pi / total) * 100, `Checking ${pi}/${total} — ${solutions.length} found`);
       await yieldFrame();
       lastYield = performance.now();
     }

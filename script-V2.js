@@ -789,7 +789,10 @@ function yieldFrame() { return new Promise(r=>setTimeout(r,0)); }
 // Main solver (async with progress)
 // ══════════════════════════════════════════════════════════════
 
+let runToken = 0;   // identifies the latest run; an older run stops at its next tick
+
 async function runAMath() {
+  const myRun = ++runToken;
   solutions=[]; shownCount=0;
   const seenKey=new Set();
   _evalCache=new Map();   // reset memo cache
@@ -813,7 +816,17 @@ async function runAMath() {
     for (let wi = 0; wi < total; wi++) {
       if (isComputationAborted) { hideLoading(); return; }
       const { k, subset } = workUnits[wi];
+      let permTick = 0;
       for (const perm of permsGen(subset)) {
+        // Yield periodically so the page (and the Cancel button) stays responsive
+        if (++permTick % 256 === 0 && performance.now() - lastYield >= YIELD_MS) {
+          if (myRun !== runToken) return;
+          setProgress(((wi + 1) / total) * 100, `Checking ${wi + 1}/${total} — ${solutions.length} found`);
+          await yieldFrame();
+          lastYield = performance.now();
+          if (myRun !== runToken) return;
+          if (isComputationAborted) { hideLoading(); return; }
+        }
         if (ConditionTemplate(perm)) {
           for (const exp of expandGen(perm)) {
             if (Condition(exp) && Check_Equation(exp)) {
@@ -946,7 +959,18 @@ async function runAMath() {
       for (let i = start; i <= end; i++) activeIndices.push(i);
       const subBonuses = activeIndices.map(i => positions[i].type === 'fixed' ? 'p1' : (bonusMap[positions[i].key] || 'p1'));
 
+      let permTick = 0;
       for (const perm of distinctPermsGen(rackSubset)) {
+        // Yield periodically so the page (and the Cancel button) stays responsive
+        if (++permTick % 256 === 0 && performance.now() - lastYield >= YIELD_MS) {
+          if (myRun !== runToken) return;
+          setProgress((doneWeight / totalWeight) * 100,
+            `${doneWeight.toLocaleString()} / ${totalWeight.toLocaleString()} checked — ${solutions.length} found`);
+          await yieldFrame();
+          lastYield = performance.now();
+          if (myRun !== runToken) return;
+          if (isComputationAborted) { hideLoading(); return; }
+        }
         const subOrigSeq = activeIndices.map(i => {
           const p = positions[i];
           if (p.type === 'fixed') return p.value;
