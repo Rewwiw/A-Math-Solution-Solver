@@ -69,7 +69,7 @@ function ConditionTemplate(seq) {
     if (mustBeNum(a) && mustBeNum(b)) {
       if ((TENS_SET.has(a)&&UNIT_SET.has(b)) || (UNIT_SET.has(a)&&TENS_SET.has(b))) return false;
     }
-    if ((a==='/'||a==='-') && b==='0') return false;
+    if (a==='/' && b==='0') return false;   // division by zero only; "5-0" is valid
   }
   return true;
 }
@@ -102,7 +102,7 @@ function prefixOk(prefix, totalLen) {
     if (mustBeNum(a) && mustBeNum(b)) {
       if ((TENS_SET.has(a)&&UNIT_SET.has(b)) || (UNIT_SET.has(a)&&TENS_SET.has(b))) return false;
     }
-    if ((a==='/'||a==='-') && b==='0') return false;
+    if (a==='/' && b==='0') return false;
   }
   return true;
 }
@@ -128,7 +128,8 @@ function* permsGen(arr) {
 // ══════════════════════════════════════════════════════════════
 
 let filled        = [];
-let maxFilled     = 15;
+const MAX_RACK   = 8;   // A-Math rack size ("Bingo 8"); also bounds the search cost
+let maxFilled     = MAX_RACK;
 let currentTarget = "top";
 let mode          = "mode1";
 let solutions     = [];
@@ -278,8 +279,6 @@ function buildSegmentUI() {
       remBtn.title = "Remove last tile slot";
       remBtn.addEventListener("click", () => {
         segments[si].tiles.pop();
-        if (currentTarget && currentTarget._segIdx === si &&
-            currentTarget._tileIdx >= segments[si].tiles.length) selectTopTarget();
         buildSegmentUI();
       });
       btnGroup.appendChild(remBtn);
@@ -479,7 +478,6 @@ function addSegment() { segments.push({ before: 0, tiles: [""] }); buildSegmentU
 function removeSegment() {
   if (!segments.length) return;
   segments.pop();
-  if (currentTarget && currentTarget._segIdx >= segments.length) selectTopTarget();
   buildSegmentUI();
 }
 
@@ -490,12 +488,14 @@ function removeSegment() {
 function computeSeqStructure() {
   const positions = [];
   segments.forEach((seg, sIdx) => {
-    for (let i = 0; i < seg.before; i++) positions.push({ type: 'empty', segIdx: null });
+    // Empty-slot key = stable identity relative to the group it precedes
+    // (distance from that group), so adding/removing slots elsewhere does not move bonuses.
+    for (let i = 0; i < seg.before; i++) positions.push({ type: 'empty', segIdx: null, key: `g${sIdx + 1}:${seg.before - 1 - i}` });
     for (let ti = 0; ti < seg.tiles.length; ti++) {
-      positions.push({ type: 'fixed', value: seg.tiles[ti], segIdx: sIdx + 1 });
+      positions.push({ type: 'fixed', value: seg.tiles[ti], segIdx: sIdx + 1, key: null });
     }
   });
-  for (let i = 0; i < trailingEmpty; i++) positions.push({ type: 'empty', segIdx: null });
+  for (let i = 0; i < trailingEmpty; i++) positions.push({ type: 'empty', segIdx: null, key: `t:${i}` });
   return positions;
 }
 
@@ -507,11 +507,14 @@ function updatePreview() {
   const wrap = document.getElementById("seqPreview");
   wrap.innerHTML = "";
   const positions = computeSeqStructure();
+  // Drop bonus markers whose slot no longer exists
+  const liveKeys = new Set(positions.filter(p => p.type === 'empty').map(p => p.key));
+  Object.keys(bonusMap).forEach(k => { if (!liveKeys.has(k)) delete bonusMap[k]; });
   if (!positions.length) {
     wrap.innerHTML = '<span style="color:#aaa;font-size:13px;font-style:italic;">No sequence defined</span>';
     return;
   }
-  positions.forEach((pos, i) => {
+  positions.forEach((pos) => {
     const slotWrap = document.createElement("div");
     slotWrap.className = "preview-slot";
     const tileBox = document.createElement("div");
@@ -526,7 +529,7 @@ function updatePreview() {
         tileBox.appendChild(pt);
       }
     } else {
-      const bonus = bonusMap[i] || 'p1';
+      const bonus = bonusMap[pos.key] || 'p1';
       tileBox.className = `preview-tile-box is-empty bonus-${bonus}`;
       tileBox.title = "Click to cycle bonus";
       const mainLbl = document.createElement("span");
@@ -535,8 +538,8 @@ function updatePreview() {
       tileBox.appendChild(mainLbl);
       tileBox.appendChild(Object.assign(document.createElement("span"), { className: "preview-bonus-label" }));
       tileBox.addEventListener("click", () => {
-        const idx = BONUS_CYCLE.indexOf(bonusMap[i] || 'p1');
-        bonusMap[i] = BONUS_CYCLE[(idx+1) % BONUS_CYCLE.length];
+        const idx = BONUS_CYCLE.indexOf(bonusMap[pos.key] || 'p1');
+        bonusMap[pos.key] = BONUS_CYCLE[(idx+1) % BONUS_CYCLE.length];
         updatePreview();
       });
     }
@@ -622,7 +625,7 @@ function Condition(seq) {
     if (TENS_SET.has(a) && TENS_SET.has(b)) return false;
     if (UNIT_SET.has(a) && TENS_SET.has(b)) return false;
     if (TENS_SET.has(a) && UNIT_SET.has(b)) return false;
-    if ((a==='/'||a==='-') && b==='0') return false;
+    if (a==='/' && b==='0') return false;   // division by zero only
   }
   let cnt = 0;
   for (const x of seq) {
@@ -670,16 +673,34 @@ function Check_Equation(seq) {
   } catch { return false; }
 }
 
-// Keep non-pruning Permutations for workUnit weight estimation only
-function Permutations(arr) {
-  if (!arr.length) return [[]];
-  if (arr.length===1) return [[arr[0]]];
-  const res=[], seen=new Set();
-  for (let i=0; i<arr.length; i++) {
-    const v=arr[i]; if (seen.has(v)) continue; seen.add(v);
-    for (const p of Permutations(arr.filter((_,j)=>j!==i))) res.push([v,...p]);
+// Lazy generator of DISTINCT permutations (no pruning, nothing materialized).
+// Used by Bingo Fix Position mode; yields a fresh array per permutation.
+function* distinctPermsGen(arr) {
+  const n = arr.length;
+  const used = new Array(n).fill(false);
+  const cur = [];
+  function* rec() {
+    if (cur.length === n) { yield cur.slice(); return; }
+    const seen = new Set();
+    for (let i = 0; i < n; i++) {
+      if (used[i] || seen.has(arr[i])) continue;
+      seen.add(arr[i]);
+      used[i] = true; cur.push(arr[i]);
+      yield* rec();
+      cur.pop(); used[i] = false;
+    }
   }
-  return res;
+  yield* rec();
+}
+
+// Number of distinct permutations of arr: n! / (product of count_i!)
+function countDistinctPerms(arr) {
+  const counts = new Map();
+  for (const v of arr) counts.set(v, (counts.get(v) || 0) + 1);
+  const fact = m => { let r = 1; for (let i = 2; i <= m; i++) r *= i; return r; };
+  let total = fact(arr.length);
+  for (const c of counts.values()) total /= fact(c);
+  return Math.round(total);
 }
 
 function Combinations(arr, k) {
@@ -900,7 +921,7 @@ async function runAMath() {
     validSlices.forEach(slice => {
       const { k } = slice;
       for (const rackSubset of Combinations(filled, k)) {
-        const permCount = Permutations(rackSubset).length;
+        const permCount = countDistinctPerms(rackSubset);
         workUnits.push({
           slice,
           rackSubset,
@@ -923,9 +944,9 @@ async function runAMath() {
 
       const activeIndices = [];
       for (let i = start; i <= end; i++) activeIndices.push(i);
-      const subBonuses = activeIndices.map(i => positions[i].type === 'fixed' ? 'p1' : (bonusMap[i] || 'p1'));
+      const subBonuses = activeIndices.map(i => positions[i].type === 'fixed' ? 'p1' : (bonusMap[positions[i].key] || 'p1'));
 
-      for (const perm of Permutations(rackSubset)) {
+      for (const perm of distinctPermsGen(rackSubset)) {
         const subOrigSeq = activeIndices.map(i => {
           const p = positions[i];
           if (p.type === 'fixed') return p.value;
